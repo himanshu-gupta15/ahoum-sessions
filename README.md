@@ -3,6 +3,8 @@
 A marketplace for live wellness sessions. People sign in with Google, browse sessions and
 book a seat. Creators publish sessions, control availability and see who has booked.
 
+**Live demo: https://ahoum-sessions.vercel.app**
+
 Built for the Ahoum SpiritualTech full-stack assignment: React, Django REST Framework, PostgreSQL and
 Nginx, started with one Docker command.
 
@@ -184,7 +186,7 @@ e2e/                 browser test and mock OAuth provider
 docker-compose.yml         the application
 docker-compose.e2e.yml     overlay with the mock OAuth provider
 docker-compose.test.yml    backend tests
-Dockerfile, deploy/        single-container image for the hosted demo
+vercel.json, api/          hosted demo on Vercel
 ```
 
 ## API
@@ -293,12 +295,17 @@ A refund that fails is kept as "in progress". Run
 
 ### The hosted demo
 
-The four-container Compose setup is the main way to run the app. The demo runs on Render's free plan, which
-offers one container and no disk, so the root [Dockerfile](Dockerfile) puts Nginx, the built frontend and Django
-in a single image. PostgreSQL is hosted by Neon, and `MEDIA_IN_DATABASE=True` keeps uploaded images there too,
-because files on the container's own disk would be lost on every restart.
+Docker Compose is the main way to run the app. The live demo runs the same code on Vercel's free plan: the
+frontend as static files, and Django as a function ([api/index.py](api/index.py), [vercel.json](vercel.json)).
+PostgreSQL is hosted by Neon. There is no MinIO, so `MEDIA_IN_DATABASE=True` keeps uploaded images in Postgres.
+Vercel rejects requests above 4.5 MB, so images there must be slightly smaller than the usual 5 MB.
 
-To deploy your own copy, create a Render web service from the repository with the Docker runtime and the health
-check path `/api/health/`. Set `FRONTEND_URL`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_SECRET_KEY`, `POSTGRES_HOST`,
-`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `PGSSLMODE=require` and the Google credentials, then add
-`{FRONTEND_URL}/auth/callback/google` as a redirect URI in Google Cloud Console.
+To deploy your own copy:
+
+1. Create a Vercel project and connect a Neon database, which sets `POSTGRES_HOST`, `POSTGRES_USER` and
+   `POSTGRES_PASSWORD`.
+2. Set `POSTGRES_DB`, `PGSSLMODE=require`, `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `FRONTEND_URL`,
+   `MEDIA_IN_DATABASE=True`, `WHITENOISE_USE_FINDERS=True` and the Google credentials.
+3. Run `migrate`, `createcachetable` and optionally `seed_demo` against that database from your machine. Do this
+   after every change to the models; Vercel does not run migrations.
+4. Run `vercel deploy --prod`, and add `{FRONTEND_URL}/auth/callback/google` as a redirect URI in Google Cloud Console.

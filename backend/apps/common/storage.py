@@ -14,7 +14,7 @@ class MediaStorage(S3Storage):
 
 @deconstructible
 class DatabaseMediaStorage(Storage):
-    """Keeps uploads in Postgres, for single-container hosts whose disk is wiped on restart.
+    """Keeps uploads in Postgres, for serverless hosts that have no persistent disk.
 
     Suitable for small images only; they are already limited in size and re-encoded.
     """

@@ -162,6 +162,8 @@ X_FRAME_OPTIONS = "DENY"
 # --- Files ------------------------------------------------------------------
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+# Serves the admin's files straight from the packages where collectstatic cannot run (Vercel).
+WHITENOISE_USE_FINDERS = env.bool("WHITENOISE_USE_FINDERS", default=False)
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
@@ -185,7 +187,7 @@ if S3_ENDPOINT_URL:
         },
     }
 
-# For single-container hosting without a persistent disk (see the root Dockerfile).
+# For serverless hosting without a persistent disk (the Vercel demo).
 MEDIA_IN_DATABASE = env.bool("MEDIA_IN_DATABASE", default=False)
 if MEDIA_IN_DATABASE:
     STORAGES["default"] = {"BACKEND": "apps.common.storage.DatabaseMediaStorage"}
