@@ -5,17 +5,20 @@ book a seat. Creators publish sessions, control availability and see who has boo
 
 **Live demo: https://ahoum-sessions.vercel.app**
 
-Built for the Ahoum SpiritualTech full-stack assignment: React, Django REST Framework, PostgreSQL and
-Nginx, started with one Docker command.
+Built for the Ahoum SpiritualTech full-stack assignment with React, Django REST Framework, PostgreSQL and
+Nginx. One Docker command starts everything.
 
-- [Quick start](#quick-start)
-- [OAuth setup](#oauth-setup)
-- [Demo flow](#demo-flow)
-- [Features](#features)
-- [Architecture](#architecture)
-- [API](#api)
-- [Development and tests](#development-and-tests)
-- [Going to production](#going-to-production)
+| Catalog | Session page |
+|---|---|
+| ![Home page with search, filters and upcoming sessions](docs/screenshots/catalog.png) | ![Session page with date, seats left and the Book now button](docs/screenshots/session.png) |
+| **My bookings** | **Creator studio** |
+| ![A user's upcoming bookings](docs/screenshots/bookings.png) | ![A creator's totals and session list](docs/screenshots/studio.png) |
+
+## Contents
+
+- **Run it:** [Quick start](#quick-start) · [OAuth setup](#oauth-setup) · [Demo flow](#demo-flow)
+- **Understand it:** [Features](#features) · [Tech stack](#tech-stack) · [Architecture](#architecture) · [How it works](#how-it-works) · [Data model](#data-model) · [Security](#security) · [Folder structure](#folder-structure)
+- **Work on it:** [API](#api) · [Development and tests](#development-and-tests) · [Going to production](#going-to-production) · [Known limits](#known-limits)
 
 ## Quick start
 
@@ -95,75 +98,228 @@ Use two browsers (or one private window) to be two people at once.
 
 ## Features
 
-**Accounts.** Google sign-in, using the verified email address. Two roles, user and creator.
-Profile with name, bio and avatar.
+| Area | What it does |
+|---|---|
+| **Accounts** | Google sign-in with a verified email address. Two roles, user and creator. Profile with name, bio and avatar. |
+| **Catalog** | Public. Search, category and availability filters, sorting and pagination. Times appear in the visitor's time zone. |
+| **Booking** | Confirmation step, upcoming and past bookings, cancellation until the start time. No duplicates and no overbooking, even with simultaneous requests. |
+| **Creator studio** | Totals, create/edit/delete, availability (open, closed, draft) and the list of attendees. |
+| **Bonus** | Razorpay test-mode checkout with webhook and refunds, image uploads to MinIO, and rate limits on sensitive endpoints. |
 
-**Catalog.** Public, with search, category and availability filters, sorting and pagination. Times are
-shown in the visitor's time zone.
+### Who can do what
 
-**Booking.** Confirmation step, active and past bookings, cancellation until the start time. Duplicate
-and over-capacity bookings are impossible, even for simultaneous requests.
+| Action | Visitor | User | Creator |
+|---|:-:|:-:|:-:|
+| Browse and search sessions | ✓ | ✓ | ✓ |
+| Book a session, cancel own booking | | ✓ | ✓ (not their own sessions) |
+| Edit own profile | | ✓ | ✓ |
+| Create sessions | | | ✓ |
+| Edit or delete a session, see its attendees | | | ✓ (own sessions only) |
 
-**Creator studio.** Totals, session create/edit/delete, availability (open, closed, draft), and a list
-of attendees.
+## Tech stack
 
-**Bonus.** Razorpay test-mode checkout with webhook and refunds, image uploads to MinIO, and rate
-limits on sensitive endpoints.
+| Layer | Tools | Why |
+|---|---|---|
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS, React Router | Typed UI with a fast build. Signed-in pages load on demand. |
+| Forms and HTTP | React Hook Form, Zod, Axios | Validation close to the form; one HTTP client that renews expired tokens. |
+| Backend | Python 3.13, Django 5.2, Django REST Framework | Mature ORM, migrations and admin. |
+| Sign-in | Google OAuth 2.0, Simple JWT | No passwords for users; short-lived access tokens. |
+| Database | PostgreSQL 17 | Row locks and partial unique indexes, which the booking rules rely on. |
+| Images | MinIO (S3-compatible) | Keeps files out of the backend container. |
+| Proxy | Nginx | One origin for the frontend, API and images. |
+| Tests | pytest, Vitest, Testing Library, Playwright | API, page and full browser tests. |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    browser([Browser])
+    subgraph compose["Docker Compose"]
+        proxy["proxy<br/>Nginx, port 8090"]
+        frontend["frontend<br/>React build"]
+        backend["backend<br/>Django REST + Gunicorn"]
+        storage[("storage<br/>MinIO")]
+        db[("db<br/>PostgreSQL")]
+    end
+    google["Google OAuth"]
+    razorpay["Razorpay (optional)"]
+
+    browser --> proxy
+    proxy -->|"/"| frontend
+    proxy -->|"/api, /admin, /static"| backend
+    proxy -->|"/media"| storage
+    backend --> db
+    backend -->|uploads| storage
+    backend --> google
+    backend --> razorpay
+```
+
+| Container | Responsibility |
+|---|---|
+| `proxy` | The only published port. Routes requests, adds security headers and limits request rate and size. |
+| `frontend` | Serves the compiled React app. |
+| `backend` | All business rules, permissions and calls to Google and Razorpay. |
+| `db` | Application data and shared rate-limit counters. Reachable only from the backend's network. |
+| `storage` | Uploaded covers and avatars. |
+
+**One origin.** The browser only ever talks to the proxy, so no CORS setup is needed and cookies stay first-party.
+
+**Startup order.** Every service has a health check, and each one waits for those it depends on. The backend
+applies migrations before it accepts requests.
+
+**Backend layers.** Views handle HTTP, serializers validate input, and `services.py` holds the booking and
+payment rules. The database enforces the most important rules again through constraints.
+
+## How it works
+
+### Signing in
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant App as React app
+    participant API as Django API
+    participant Google
+    User->>App: Continue with Google
+    App->>API: GET /api/auth/oauth/google/start/
+    API-->>App: Google URL + signed oauth_tx cookie
+    App->>Google: Redirect with state and PKCE challenge
+    Google-->>App: Redirect back with code and state
+    App->>API: POST /api/auth/oauth/ with code and state
+    API->>API: Compare state with the cookie
+    API->>Google: Exchange code, secret and PKCE verifier
+    Google-->>API: Access token
+    API->>Google: Read the profile
+    Google-->>API: Verified email and name
+    API-->>App: Access JWT + refresh JWT cookie
+```
+
+The **access JWT** lasts 15 minutes and is kept only in memory. The **refresh JWT** lasts 7 days in an HttpOnly
+cookie that JavaScript cannot read. When a request gets a `401`, the HTTP client renews the access token once
+and repeats the request. Each refresh token works only once and is revoked at sign-out.
+
+### Booking the last seat
+
+Two people can press *Confirm booking* at the same moment. The booking runs in a transaction that locks the
+session row first, so the second request waits and then sees the updated seat count.
+
+```mermaid
+sequenceDiagram
+    actor Asha
+    actor Ravi
+    participant API as Django API
+    participant DB as PostgreSQL
+    Note over DB: 1 seat left
+    Asha->>API: POST /api/bookings/
+    Ravi->>API: POST /api/bookings/
+    API->>DB: Asha: lock the session row
+    API->>DB: Ravi: lock the session row (waits)
+    API->>DB: Asha: seat is free, save the booking
+    DB-->>API: Commit, lock released
+    API-->>Asha: 201 Confirmed
+    DB-->>API: Ravi: lock acquired, no seats left
+    API-->>Ravi: 409 sold_out
+```
+
+A partial unique index also guarantees one live booking per person and session. The tests include
+simultaneous requests against a real PostgreSQL.
+
+### Booking states
+
+```mermaid
+stateDiagram-v2
+    [*] --> Confirmed: free, or payments are off
+    [*] --> Pending: paid session
+    Pending --> Confirmed: payment verified
+    Pending --> Cancelled: cancelled or not paid in time
+    Confirmed --> Cancelled: cancelled by attendee or session deleted
+    Cancelled --> [*]
+```
+
+A pending booking holds its seat for 15 minutes. After that the seat is free for others, even before the
+booking is marked as cancelled. A payment that arrives late is accepted if a seat is still free; otherwise it
+is refunded. Browser confirmations and webhooks can both report the same payment, and only the first counts.
 
 ### Decisions worth knowing
 
-- **Creators can also book** other creators' sessions, but never their own. Creator-only features are
-  closed to users.
+- **Creators can also book** other creators' sessions, but never their own.
 - **The role is self-service.** It is chosen at sign-up or upgraded later. Signing in again never changes it,
   and the profile endpoint cannot set it.
 - **Deleting a session** hides it, cancels its upcoming bookings and refunds paid ones. Past bookings
   keep their history.
-- **Unpaid bookings** hold a seat for 15 minutes. If a payment arrives after the seat is gone, it is refunded.
+- **The price is copied to the booking**, so later price changes do not alter past bookings.
+- **Rate-limit counters live in PostgreSQL**, so all workers share them without another container.
 
-## Architecture
+## Data model
 
-```text
-                    ┌────────────────────── Docker Compose ──────────────────────┐
-                    │                                                            │
- Browser ── :8090 ──┼─► proxy (Nginx) ──► /              frontend (React, static)│
-                    │        │                                                   │
-                    │        ├──────────► /api, /admin   backend (Django, DRF) ──┼─► Google / Razorpay
-                    │        │                              │            │       │
-                    │        └──────────► /media         storage (MinIO) │       │
-                    │                                                    ▼       │
-                    │                                            db (PostgreSQL) │
-                    └────────────────────────────────────────────────────────────┘
+```mermaid
+erDiagram
+    User ||--o{ OAuthAccount : "signs in with"
+    User ||--o{ Session : creates
+    User ||--o{ Booking : makes
+    Session ||--o{ Booking : receives
+    Booking ||--o| Payment : "paid by"
+
+    User {
+        string email UK
+        string name
+        string role "user or creator"
+    }
+    OAuthAccount {
+        string provider
+        string provider_uid
+    }
+    Session {
+        string title
+        string category
+        decimal price
+        datetime starts_at
+        int duration_minutes
+        int capacity
+        string status "draft, open or closed"
+        datetime deleted_at "set when deleted"
+    }
+    Booking {
+        string status "pending, confirmed or cancelled"
+        decimal amount "price when booked"
+        datetime expires_at "pending only"
+    }
+    Payment {
+        string order_id UK
+        int amount_paise
+        string status
+    }
 ```
 
-Only the proxy publishes a port. The browser sees a single origin, so no CORS setup is needed and
-cookies stay first-party. Every service has a health check, and services start in dependency order.
+Rules enforced by the database itself:
 
-### Sign-in
+| Table | Constraints and indexes |
+|---|---|
+| `User` | Unique email, valid role |
+| `OAuthAccount` | Unique provider and provider ID |
+| `Session` | Price ≥ 0, capacity ≥ 1, ends after it starts; indexes for catalog and creator queries |
+| `Booking` | One live booking per user and session (partial unique index); pending bookings must expire |
+| `Payment` | One per booking, unique order ID |
 
-1. The backend creates the provider URL with a random `state` and a PKCE challenge, and keeps the
-   matching values in a signed, HttpOnly, 10-minute cookie.
-2. The provider redirects to the frontend, which posts `code` and `state` to the backend.
-3. The backend checks `state`, exchanges the code using the client secret, and reads the verified email.
-4. It returns a 15-minute **access JWT**, kept in memory only, and sets a 7-day **refresh JWT** as an
-   HttpOnly cookie. Refresh tokens rotate on every use and are revoked at sign-out.
+A sixth table, `StoredFile`, holds uploaded images, but only in the [hosted demo](#the-hosted-demo).
 
-The cookie-authenticated endpoints also require an `X-Requested-With` header, which other sites cannot
-send. Roles are read from the database on every request, never trusted from the token.
+## Security
 
-### Data model
+| Risk | Protection |
+|---|---|
+| Forged or intercepted sign-in | `state` check, PKCE, and a signed 10-minute cookie; the client secret stays on the server |
+| Stolen tokens | Access token in memory only; refresh token in an HttpOnly, SameSite cookie, single-use and revocable |
+| Cross-site requests | Cookie endpoints also require an `X-Requested-With` header, which other sites cannot send |
+| Accessing other people's data | Role and ownership checks on the server; roles are read from the database, not the token |
+| Malicious uploads | JPEG, PNG and WebP only, limited in size, re-encoded to WebP with a random name, which also removes GPS data |
+| Fake payments | Razorpay signatures are verified on the server |
+| Abuse | Rate limits in Nginx and Django; clients cannot spoof their address |
+| Script injection | Content Security Policy allows scripts only from the app itself and Razorpay |
+| Leaked secrets | Everything comes from `.env`, which Git ignores |
 
-| Table | Holds | Notable constraints |
-|---|---|---|
-| `User` | email, name, bio, avatar, role | unique email, valid role |
-| `OAuthAccount` | provider identity → user | unique (provider, provider id) |
-| `Session` | creator, schedule, price, capacity, status | price ≥ 0, capacity ≥ 1, ends after start; indexes for catalog and creator queries |
-| `Booking` | user, session, status, price at booking | **one live booking per user and session** (partial unique index) |
-| `Payment` | booking, Razorpay order and status | one per booking, unique order id |
+The meeting link is shown only to the creator and to people with a confirmed booking.
 
-Booking runs in a transaction that locks the session row, so concurrent requests for the last seat are
-handled one at a time.
-
-### Folder structure
+## Folder structure
 
 ```text
 backend/
@@ -187,6 +343,7 @@ docker-compose.yml         the application
 docker-compose.e2e.yml     overlay with the mock OAuth provider
 docker-compose.test.yml    backend tests
 vercel.json, api/          hosted demo on Vercel
+docs/screenshots/          images in this file
 ```
 
 ## API
@@ -254,6 +411,14 @@ For frontend work with hot reload, set `FRONTEND_URL=http://localhost:5173`, sta
 `npm run dev` in `frontend/`. Requests to `/api` are forwarded to the stack. Sign-in then needs
 `http://localhost:5173/auth/callback/...` as a redirect URI at the provider.
 
+| Suite | Tests | Covers |
+|---|---|---|
+| Backend (pytest) | 81 | Sign-in, permissions, session rules, simultaneous bookings, payments, uploads, rate limits |
+| Frontend (Vitest) | 32 | Token renewal, protected pages, booking, form validation |
+| Browser (Playwright) | 1 | The complete demo flow in Chrome with two people |
+
+The tests replace Google and Razorpay with stand-ins, so they need no credentials.
+
 ### Database migrations
 
 Migrations run on every start. To work with them by hand:
@@ -309,3 +474,10 @@ To deploy your own copy:
 3. Run `migrate`, `createcachetable` and optionally `seed_demo` against that database from your machine. Do this
    after every change to the models; Vercel does not run migrations.
 4. Run `vercel deploy --prod`, and add `{FRONTEND_URL}/auth/callback/google` as a redirect URI in Google Cloud Console.
+
+## Known limits
+
+- **Razorpay** is covered by tests with simulated responses, but has not been run with real test-mode keys.
+- **Failed refunds** are retried only when `process_refunds` runs, so schedule it in production.
+- **No notifications.** Attendees see cancellations and changes in the app, not by email.
+- **No waiting list** for sessions that are fully booked.
