@@ -1,0 +1,15 @@
+# Only the root Dockerfile uses this. Allow what it needs, so .env can never be copied.
+*
+!backend
+!frontend
+!deploy
+**/.env
+**/node_modules
+**/dist
+**/__pycache__
+**/.venv
+**/.pytest_cache
+**/.ruff_cache
+backend/staticfiles
+backend/media
+backend/tests

@@ -184,6 +184,7 @@ e2e/                 browser test and mock OAuth provider
 docker-compose.yml         the application
 docker-compose.e2e.yml     overlay with the mock OAuth provider
 docker-compose.test.yml    backend tests
+Dockerfile, deploy/        single-container image for the hosted demo
 ```
 
 ## API
@@ -289,3 +290,15 @@ A refund that fails is kept as "in progress". Run
 - Image storage uses a community build of MinIO, because the project stopped publishing official images.
   To use another S3-compatible service, change `S3_ENDPOINT_URL` in `docker-compose.yml` and the `storage`
   upstream in `nginx/nginx.conf`.
+
+### The hosted demo
+
+The four-container Compose setup is the main way to run the app. The demo runs on Render's free plan, which
+offers one container and no disk, so the root [Dockerfile](Dockerfile) puts Nginx, the built frontend and Django
+in a single image. PostgreSQL is hosted by Neon, and `MEDIA_IN_DATABASE=True` keeps uploaded images there too,
+because files on the container's own disk would be lost on every restart.
+
+To deploy your own copy, create a Render web service from the repository with the Docker runtime and the health
+check path `/api/health/`. Set `FRONTEND_URL`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_SECRET_KEY`, `POSTGRES_HOST`,
+`POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `PGSSLMODE=require` and the Google credentials, then add
+`{FRONTEND_URL}/auth/callback/google` as a redirect URI in Google Cloud Console.

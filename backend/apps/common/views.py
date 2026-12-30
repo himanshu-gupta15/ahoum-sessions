@@ -1,10 +1,14 @@
 from django.conf import settings
 from django.db import connection
+from django.http import Http404, HttpResponse
+from django.views.decorators.http import require_safe
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.payments.razorpay import payments_enabled
+
+from .models import StoredFile
 
 
 class HealthView(APIView):
@@ -34,3 +38,19 @@ class ConfigView(APIView):
                 "payments_enabled": payments_enabled(),
             }
         )
+
+
+@require_safe
+def stored_media(request, name):
+    """Serve an image saved by DatabaseMediaStorage. Names are random and never reused."""
+    stored = StoredFile.objects.filter(name=name).first()
+    if stored is None:
+        raise Http404
+    return HttpResponse(
+        bytes(stored.content),
+        content_type="image/webp",
+        headers={
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "Content-Security-Policy": "default-src 'none'; sandbox",
+        },
+    )

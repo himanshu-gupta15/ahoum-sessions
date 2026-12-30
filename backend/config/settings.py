@@ -185,6 +185,11 @@ if S3_ENDPOINT_URL:
         },
     }
 
+# For single-container hosting without a persistent disk (see the root Dockerfile).
+MEDIA_IN_DATABASE = env.bool("MEDIA_IN_DATABASE", default=False)
+if MEDIA_IN_DATABASE:
+    STORAGES["default"] = {"BACKEND": "apps.common.storage.DatabaseMediaStorage"}
+
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_PIXELS = 40_000_000
 
