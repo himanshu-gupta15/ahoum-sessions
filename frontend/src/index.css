@@ -1,0 +1,64 @@
+@import "tailwindcss";
+@import "@fontsource-variable/bricolage-grotesque";
+@import "@fontsource-variable/hanken-grotesk";
+
+@theme {
+  --font-sans: "Hanken Grotesk Variable", system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", system-ui, sans-serif;
+
+  --color-ink: #10272d;
+  --color-muted: #52676d;
+  --color-line: #d9e2e3;
+  --color-mist: #f3f7f7;
+  --color-peacock-50: #e4f1f2;
+  --color-peacock-100: #c6e1e4;
+  --color-peacock-600: #0e6373;
+  --color-peacock-700: #0b4a57;
+  --color-peacock-800: #083a45;
+  --color-marigold: #f4b03e;
+  --color-marigold-dark: #e39a1f;
+  --color-danger: #b3261e;
+  --color-danger-soft: #fdecea;
+
+  --animate-rise: rise 240ms ease-out;
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-mist font-sans text-ink antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-display font-semibold tracking-tight text-balance;
+  }
+  button:not(:disabled),
+  [role="button"],
+  select {
+    cursor: pointer;
+  }
+  select {
+    appearance: none;
+    background: white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2352676d' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+      no-repeat right 0.75rem center / 1rem;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-peacock-600);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

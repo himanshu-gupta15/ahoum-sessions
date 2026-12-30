@@ -1,0 +1,23 @@
+# Adds a fake Google so the real sign-in code can run without credentials.
+# NEVER use this on a reachable server: the fake provider lets anyone be anyone.
+#   docker compose -f docker-compose.yml -f docker-compose.e2e.yml up --build
+services:
+  backend:
+    environment:
+      GOOGLE_CLIENT_ID: mock-client
+      GOOGLE_CLIENT_SECRET: mock-secret
+      GOOGLE_AUTHORIZE_URL: http://localhost:9091/google/authorize
+      GOOGLE_TOKEN_URL: http://mock-oauth:9091/google/token
+      GOOGLE_USERINFO_URL: http://mock-oauth:9091/google/userinfo
+    depends_on:
+      mock-oauth:
+        condition: service_started
+
+  mock-oauth:
+    image: python:3.13-slim
+    command: python -u /app/server.py
+    volumes:
+      - ./e2e/mock-oauth:/app:ro
+    ports:
+      - "127.0.0.1:9091:9091"
+    networks: [web]
